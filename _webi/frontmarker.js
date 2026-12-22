@@ -4,7 +4,7 @@ var fs = require('fs');
 var marked = require('marked').marked;
 
 var frontmatter = '---';
-var keyValRe = /(\w+): (.*)/;
+var keyValRe = /(\w+):(?: (.*)|$)/;
 
 function parseYamlish(txt) {
   var end = false;
@@ -60,7 +60,8 @@ function parseYamlish(txt) {
         'invalid key format for: ' + JSON.stringify(line) + ' ' + i,
       );
     }
-    if ('|' === m[2]) {
+    // 'key: |', or 'key:' with the text indented below it
+    if ('|' === m[2] || !m[2]) {
       block = m[1];
       return;
     }

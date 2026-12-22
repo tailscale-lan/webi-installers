@@ -171,26 +171,49 @@ if ($Env:WEBI_GITHUB_PROXY) {
         Remove-Item -Path $ProbeFile -Force -ErrorAction Ignore
     }
 
-    if ($Env:WEBI_GITHUB_DIRECT -ne 'yes') {
+    function Enable-GitHubProxy {
+        $Env:WEBI_GITHUB_DIRECT = 'no'
         Write-Host "    GitHub is blocked or slow, using proxy ${TUrl}${Env:WEBI_GITHUB_PROXY}${TReset}"
 
-        if ($IsGitHubFile) {
-            $Env:WEBI_PKG_URL = "$Env:WEBI_GITHUB_PROXY/$Env:WEBI_PKG_URL"
-        }
-
-        # for the installers that call 'git' and 'curl.exe' on their own
+        # for the installers that call 'git' on their own
         $GitN = [int]"0$Env:GIT_CONFIG_COUNT"
         Set-Item "Env:GIT_CONFIG_KEY_$GitN" "url.$Env:WEBI_GITHUB_PROXY/https://github.com/.insteadOf"
         Set-Item "Env:GIT_CONFIG_VALUE_$GitN" 'https://github.com/'
         $Env:GIT_CONFIG_COUNT = $GitN + 1
+    }
 
-        $CurlExe = (Get-Command curl.exe -CommandType Application | Select-Object -First 1).Source
-        function curl.exe {
-            $CurlArgs = @($args | ForEach-Object {
-                    if ("$_" -match $GitHubRe) { "$Env:WEBI_GITHUB_PROXY/$_" } else { $_ }
-                })
-            & $CurlExe @CurlArgs
+    if ($Env:WEBI_GITHUB_DIRECT -ne 'yes') {
+        Enable-GitHubProxy
+        if ($IsGitHubFile) {
+            $Env:WEBI_PKG_URL = "$Env:WEBI_GITHUB_PROXY/$Env:WEBI_PKG_URL"
         }
+    }
+
+    # The installers call 'curl.exe' on their own, so this stands in for it
+    $CurlExe = (Get-Command curl.exe -CommandType Application | Select-Object -First 1).Source
+    function curl.exe {
+        $IsGitHub = @($args -match $GitHubRe).Count -gt 0
+        if ($IsGitHub -and $Env:WEBI_GITHUB_DIRECT -eq 'yes') {
+            # what was already written to a pipe can't be taken back
+            $IsToFile = @($args -cmatch '^-[a-zA-Z]*o$').Count -gt 0
+            if (-not $IsToFile) {
+                & $CurlExe @args
+                return
+            }
+
+            # give up if it's slower than 10 KiB/s for 15 seconds
+            & $CurlExe --connect-timeout 10 --speed-limit 10240 --speed-time 15 @args
+            # 22 is an HTTP error, such as 404, which would be the same by proxy
+            if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 22) {
+                return
+            }
+            Enable-GitHubProxy
+        }
+
+        $CurlArgs = @($args | ForEach-Object {
+                if ("$_" -match $GitHubRe) { "$Env:WEBI_GITHUB_PROXY/$_" } else { $_ }
+            })
+        & $CurlExe @CurlArgs
     }
 }
 

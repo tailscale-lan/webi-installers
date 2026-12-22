@@ -1,0 +1,76 @@
+name: Install test
+on:
+  pull_request:
+    paths:
+      - '_server/**'
+      - '_webi/**'
+      - 'webi/**'
+      - '.github/workflows/install.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: true
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: npm ci --ignore-scripts
+      - name: Fetch the release list
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: go run ./cmd/webicached --once --shallow bat
+      - name: Start the server and a GitHub proxy
+        shell: bash
+        env:
+          WEBI_GITHUB_PROXY: http://127.0.0.1:9000
+        run: |
+          node _server/server.js > server.log 2>&1 &
+          node _server/test-proxy.js > proxy.log 2>&1 &
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:3080/healthz
+
+      - name: Install directly (Windows PowerShell)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: curl.exe -fsS http://127.0.0.1:3080/ms/bat | powershell
+      - name: Install by proxy (Windows PowerShell)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          WEBI_GITHUB_DIRECT: 'no'
+        run: |
+          "%USERPROFILE%\.local\bin\bat.exe" --version || exit /b 1
+          rmdir /s /q "%USERPROFILE%\.local" "%USERPROFILE%\Downloads\webi"
+          curl.exe -fsS http://127.0.0.1:3080/ms/bat | powershell
+          "%USERPROFILE%\.local\bin\bat.exe" --version || exit /b 1
+
+      - name: Install directly (sh)
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsS http://127.0.0.1:3080/bat | sh
+          ~/.local/bin/bat --version
+      - name: Install by proxy (sh)
+        if: runner.os != 'Windows'
+        env:
+          WEBI_GITHUB_DIRECT: 'no'
+        run: |
+          rm -rf ~/.local/bin/bat ~/.local/opt/bat* ~/Downloads/webi
+          curl -fsS http://127.0.0.1:3080/bat | sh
+          ~/.local/bin/bat --version
+
+      - name: The proxy was used once, by the second install
+        shell: bash
+        run: test "$(grep -c 'proxied: https://github.com/sharkdp/bat/' proxy.log)" -eq 1
+      - name: Logs
+        if: failure()
+        shell: bash
+        run: tail -n 40 server.log proxy.log

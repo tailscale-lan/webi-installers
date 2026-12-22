@@ -1,0 +1,9 @@
+.git
+.github
+node_modules
+_cache
+agents
+tmp
+.env
+.env.*
+*.env

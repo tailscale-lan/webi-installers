@@ -1,8 +1,7 @@
 # Self-hosted Webi, to be put behind a reverse proxy. See _server/README.md
 services:
   web:
-    build: .
-    image: webi-installers
+    image: ${WEBI_IMAGE:-ghcr.io/tailscale-lan/webi-installers:latest}
     restart: unless-stopped
     ports:
       # only reachable from this machine; the reverse proxy adds HTTPS
@@ -20,8 +19,7 @@ services:
 
   # fetches release lists from GitHub, nodejs.org, go.dev, etc
   webicached:
-    build: .
-    image: webi-installers
+    image: ${WEBI_IMAGE:-ghcr.io/tailscale-lan/webi-installers:latest}
     restart: unless-stopped
     # --eager: fetch everything once at startup, instead of one package per interval
     command: [webicached, --conf, /srv/webi, --eager, --interval, 30s]

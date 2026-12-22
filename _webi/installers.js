@@ -6,6 +6,8 @@ var Crypto = require('crypto');
 var Fs = require('node:fs/promises');
 var path = require('node:path');
 
+var RewriteHost = require('./rewrite-host.js');
+
 var reInstallTpl = /\s*#?\s*{{ installer }}/;
 
 function padScript(txt) {
@@ -73,7 +75,7 @@ Installers.renderBash = async function (
     .join(',')
     .replace(/'/g, '');
 
-  let webiChecksum = await Installers.getWebiShChecksum();
+  let webiChecksum = await Installers.getWebiShChecksum(baseurl);
   let envReplacements = [
     ['WEBI_CHECKSUM', webiChecksum],
     ['WEBI_PKG', webiPkg],
@@ -203,31 +205,23 @@ Installers.renderPowerShell = async function (
   );
 };
 
-var _webiShMeta = {
-  stale: 10 * 1000,
-  updated_at: 0,
-  checksum: '',
-  mtime: 0,
-};
-Installers.getWebiShChecksum = async function () {
+var WEBI_SH_STALE = 10 * 1000;
+var _webiSh = { updated_at: 0, mtime: 0, txt: '' };
+// The client compares this to the sha1 of the webi.sh it downloaded,
+// so it must be computed on the text as it is served for this baseurl.
+Installers.getWebiShChecksum = async function (baseurl) {
   let now = Date.now();
-  let ago = now - _webiShMeta.updated_at;
-  if (ago <= _webiShMeta.stale) {
-    return _webiShMeta.checksum;
+  if (now - _webiSh.updated_at > WEBI_SH_STALE) {
+    let webiPath = path.join(__dirname, '../webi/webi.sh');
+    let stat = await Fs.stat(webiPath);
+    if (stat.mtimeMs !== _webiSh.mtime) {
+      _webiSh.txt = await Fs.readFile(webiPath, 'utf8');
+      _webiSh.mtime = stat.mtimeMs;
+    }
+    _webiSh.updated_at = now;
   }
 
-  let webiPath = path.join(__dirname, '../webi/webi.sh');
-  let stat = await Fs.stat(webiPath);
-  if (stat.mtimeMs === _webiShMeta.mtime) {
-    return _webiShMeta.checksum;
-  }
-
-  let webiBuf = await Fs.readFile(webiPath, null);
-  let webiHash = Crypto.createHash('sha1').update(webiBuf).digest('hex');
-  let webiChecksum = webiHash.slice(0, 8);
-
-  _webiShMeta.mtime = stat.mtimeMs;
-  _webiShMeta.updated_at = now;
-  _webiShMeta.checksum = webiChecksum;
-  return _webiShMeta.checksum;
+  let txt = RewriteHost.rewrite(_webiSh.txt, baseurl);
+  let webiHash = Crypto.createHash('sha1').update(txt).digest('hex');
+  return webiHash.slice(0, 8);
 };

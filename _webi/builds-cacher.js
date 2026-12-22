@@ -147,8 +147,7 @@ BuildsCacher.create = function ({ ALL_TERMS, installers }) {
   bc._caches = {};
   bc._allFormats = {};
   bc._allTriplets = {};
-  // Per-name lock: serializes cold-cache getPackages so concurrent
-  // callers can't corrupt bc._caches[name] via a transformAndUpdate race.
+  // Per-name lock: concurrent callers share one load of the cache file.
   bc._inflight = {};
 
   for (let term of TERMS_META) {
@@ -255,10 +254,6 @@ BuildsCacher.create = function ({ ALL_TERMS, installers }) {
   // but we will organize by the build (ex: go1.20-darwin-arm64.tar.gz, etc).
   bc.getPackages = async function (args) {
     let name = args.name;
-    let warm = bc._caches[name];
-    if (warm) {
-      return _doGetPackages(args);
-    }
     let inflight = bc._inflight[name];
     if (inflight) {
       return inflight;
@@ -288,47 +283,51 @@ BuildsCacher.create = function ({ ALL_TERMS, installers }) {
       tsDate = new Date(ms);
     }
 
-    let projInfo = bc._caches[name];
+    // Reload from disk whenever webicached has written a newer cache.
+    // (re-transforming the in-memory copy would only duplicate its entries)
+    let cached = bc._caches[name];
+    if (cached?.updated === tsDate.valueOf()) {
+      return cached;
+    }
 
+    let projInfo;
     let meta = {
       // version info
-      versions: projInfo?.versions || [],
-      lexvers: projInfo?.lexvers || [],
-      lexversMap: projInfo?.lexversMap || {},
+      versions: [],
+      lexvers: [],
+      lexversMap: {},
       // culled release assets
-      packages: projInfo?.packages || [],
-      releasesByTriplet: projInfo?.releasesByTriplet || {},
+      packages: [],
+      releasesByTriplet: {},
       // target info
-      triplets: projInfo?.triplets || [],
-      oses: projInfo?.oses || [],
-      arches: projInfo?.arches || [],
-      libcs: projInfo?.libcs || [],
-      formats: projInfo?.formats || [],
-      // TODO channels: projInfo?.channels || [],
+      triplets: [],
+      oses: [],
+      arches: [],
+      libcs: [],
+      formats: [],
+      // TODO channels: [],
     };
 
-    if (!projInfo) {
-      let json = await Fs.readFile(dataFile, 'ascii').catch(
-        async function (err) {
-          if (err.code !== 'ENOENT') {
-            throw err;
-          }
-
-          return null;
-        },
-      );
-
-      try {
-        projInfo = JSON.parse(json);
-      } catch (e) {
-        console.error(`error: ${dataFile}:\n\t${e.message}`);
-        projInfo = null;
+    let json = await Fs.readFile(dataFile, 'utf8').catch(function (err) {
+      if (err.code !== 'ENOENT') {
+        throw err;
       }
+      return null;
+    });
+    try {
+      projInfo = JSON.parse(json);
+    } catch (e) {
+      console.error(`error: ${dataFile}:\n\t${e.message}`);
+      projInfo = null;
     }
     if (!projInfo) {
-      return meta;
+      return cached || meta;
     }
-    let latestProjInfo = await BuildsCacher.transformAndUpdate(
+    // A cached target skips collecting oses, arches, ext, etc for its build,
+    // so targets from the previous load must not carry over to this one.
+    // (safe between packages because transformAndUpdate is synchronous)
+    bc._targetsByBuildIdCache = {};
+    let latestProjInfo = BuildsCacher.transformAndUpdate(
       name,
       projInfo,
       meta,
@@ -623,8 +622,7 @@ BuildsCacher.create = function ({ ALL_TERMS, installers }) {
     arches = arches.concat(['ANYARCH']);
     // termsToTarget omits libc for plain UAs; 'libc' → waterfall ['none','libc',...]
     let libc = hostTarget.libc || 'libc';
-    let libcs = waterfall[libc] ||
-      HostTargets.WATERFALL.ANYOS[libc] || [libc];
+    let libcs = waterfall[libc] || HostTargets.WATERFALL.ANYOS[libc] || [libc];
 
     // Extend the glibc-host waterfall: the table only lists [none, libc]
     // but Rust projects (bat, rg) and node ship libc='gnu' builds, and
@@ -664,8 +662,7 @@ BuildsCacher._classify = function (bc, projInfo, build) {
   // Cache entries arrive pre-classified (os/arch/libc/ext set). Skip
   // maybeInstallable for those — it false-rejects names ending in a
   // version tag (`serviceman-v1.0.1`, `v1.0.1.zip`).
-  let cacheClassified =
-    build.os && build.arch && build.libc && build.ext;
+  let cacheClassified = build.os && build.arch && build.libc && build.ext;
   if (!cacheClassified) {
     let maybeInstallable = Triplet.maybeInstallable(projInfo, build);
     if (!maybeInstallable) {

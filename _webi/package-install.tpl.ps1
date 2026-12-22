@@ -149,8 +149,8 @@ $Env:WEBI_UA = Get-UserAgent
 webi_path_add ~/.local/bin
 #}
 
-# Use WEBI_GITHUB_PROXY for GitHub downloads, but only if GitHub can't be
-# reached. Set WEBI_GITHUB_DIRECT to 'yes' or 'no' to skip the detection.
+# Use WEBI_GITHUB_PROXY for GitHub downloads, but only if GitHub is blocked
+# or very slow. Set WEBI_GITHUB_DIRECT to 'yes' or 'no' to skip the detection.
 $GitHubRe = '^https://(github\.com|gist\.github\.com|raw\.githubusercontent\.com|gist\.githubusercontent\.com)/'
 if ($Env:WEBI_GITHUB_PROXY) {
     $IsGitHubFile = ("$Env:WEBI_PKG_URL" -match $GitHubRe) -and ("$Env:WEBI_PKG_URL" -notmatch '\.git$')
@@ -161,14 +161,18 @@ if ($Env:WEBI_GITHUB_PROXY) {
             # also covers the host that release files redirect to
             $ProbeUrl = $Env:WEBI_PKG_URL
         }
-        # any HTTP response will do, including errors
-        $null = curl.exe -sIL --connect-timeout 5 --max-time 15 $ProbeUrl
+        # Actually downloads a bit (256 KiB within 8 seconds), because connections
+        # to GitHub are often accepted and then throttled.
+        # (any HTTP response will do, including errors)
+        $ProbeFile = [System.IO.Path]::GetTempFileName()
+        curl.exe -sL -r 0-262143 --connect-timeout 5 --max-time 8 -o $ProbeFile $ProbeUrl
         # inherited by packages that install other packages
         $Env:WEBI_GITHUB_DIRECT = if ($LASTEXITCODE -eq 0) { 'yes' } else { 'no' }
+        Remove-Item -Path $ProbeFile -Force -ErrorAction Ignore
     }
 
     if ($Env:WEBI_GITHUB_DIRECT -ne 'yes') {
-        Write-Host "    Can't reach GitHub, using proxy ${TUrl}${Env:WEBI_GITHUB_PROXY}${TReset}"
+        Write-Host "    GitHub is blocked or slow, using proxy ${TUrl}${Env:WEBI_GITHUB_PROXY}${TReset}"
 
         if ($IsGitHubFile) {
             $Env:WEBI_PKG_URL = "$Env:WEBI_GITHUB_PROXY/$Env:WEBI_PKG_URL"

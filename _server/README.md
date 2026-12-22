@@ -115,16 +115,35 @@ curl.exe https://webi.run/ms/node | powershell
 
 ## Settings
 
-| Variable       | Default                                        | Purpose                            |
-| -------------- | ---------------------------------------------- | ---------------------------------- |
-| `GITHUB_TOKEN` | (required)                                     | GitHub API access for `webicached` |
-| `WEBI_PORT`    | `3080`                                         | local port to proxy to             |
-| `WEBI_IMAGE`   | `ghcr.io/tailscale-lan/webi-installers:latest` | image to run                       |
-| `WEBI_BASEURL` | the requested domain                           | fixed public address, if set       |
+| Variable            | Default                                        | Purpose                            |
+| ------------------- | ---------------------------------------------- | ---------------------------------- |
+| `GITHUB_TOKEN`      | (required)                                     | GitHub API access for `webicached` |
+| `WEBI_PORT`         | `3080`                                         | local port to proxy to             |
+| `WEBI_IMAGE`        | `ghcr.io/tailscale-lan/webi-installers:latest` | image to run                       |
+| `WEBI_GITHUB_PROXY` | `ghproxy.io` in Compose                        | GitHub download fallback           |
+| `WEBI_BASEURL`      | the requested domain                           | fixed public address, if set       |
 
 Links to `webinstall.dev`, `webi.sh`, and `webi.ms` are replaced as files are
 served (`_webi/rewrite-host.js`). The files in the repository keep the official
 URLs, so merging from upstream stays simple.
+
+## GitHub proxy
+
+Many tools are downloaded from GitHub. The install scripts first check whether
+the user's computer can reach it. If not, they download through
+`WEBI_GITHUB_PROXY`, by putting it in front of the URL
+(`https://ghproxy.io/https://github.com/...`). This covers release files,
+`git clone`, and raw files.
+
+- Any proxy with that URL format works, such as your own
+  [gh-proxy](https://github.com/hunshcn/gh-proxy). Set it to nothing
+  (`WEBI_GITHUB_PROXY=`) to turn the feature off.
+- Whoever runs the proxy can change the files that pass through it, and Webi
+  doesn't verify checksums.
+- Users can skip the check with `WEBI_GITHUB_DIRECT=yes` or `no`, for example
+  `WEBI_GITHUB_DIRECT=no webi bat`.
+- This is only for downloads to the user's computer. `webicached` still needs
+  direct access to `api.github.com`.
 
 ## Develop
 

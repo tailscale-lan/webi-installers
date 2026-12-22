@@ -28,6 +28,8 @@ __bootstrap_webi() {
     #PKG_FORMATS=
     #PKG_LATEST=
     #PKG_STABLE=
+    # only set when something in this install is downloaded from GitHub
+    #WEBI_GITHUB_PROXY=
     WEBI_PKG_DOWNLOAD=""
     WEBI_DOWNLOAD_DIR="${HOME}/Downloads"
     if command -v xdg-user-dir > /dev/null; then
@@ -148,6 +150,79 @@ __bootstrap_webi() {
 
         exit 1
     }
+
+    # Use WEBI_GITHUB_PROXY for GitHub downloads, but only if GitHub can't be
+    # reached. Set WEBI_GITHUB_DIRECT to 'yes' or 'no' to skip the detection.
+    webi_github_proxy_init() {
+        if test -z "${WEBI_GITHUB_PROXY:-}"; then
+            return 0
+        fi
+
+        if test -z "${WEBI_GITHUB_DIRECT:-}"; then
+            my_probe_url='https://github.com/'
+            if test "${WEBI_EXT:-}" != 'git' && fn_is_github_url "${WEBI_PKG_URL:-}"; then
+                # also covers the host that release files redirect to
+                my_probe_url="${WEBI_PKG_URL}"
+            fi
+            WEBI_GITHUB_DIRECT='no'
+            if fn_is_reachable "${my_probe_url}"; then
+                WEBI_GITHUB_DIRECT='yes'
+            fi
+        fi
+        # for packages that install other packages
+        export WEBI_GITHUB_DIRECT
+        if test "${WEBI_GITHUB_DIRECT}" = 'yes'; then
+            return 0
+        fi
+
+        echo "    $(t_attn "Can't reach GitHub"), using proxy $(t_url "${WEBI_GITHUB_PROXY}")"
+
+        if test "${WEBI_EXT:-}" != 'git' && fn_is_github_url "${WEBI_PKG_URL:-}"; then
+            WEBI_PKG_URL="${WEBI_GITHUB_PROXY}/${WEBI_PKG_URL}"
+        fi
+
+        # for the installers that call 'git' and 'curl' on their own
+        my_git_n="${GIT_CONFIG_COUNT:-0}"
+        export "GIT_CONFIG_KEY_${my_git_n}=url.${WEBI_GITHUB_PROXY}/https://github.com/.insteadOf"
+        export "GIT_CONFIG_VALUE_${my_git_n}=https://github.com/"
+        export GIT_CONFIG_COUNT="$((my_git_n + 1))"
+
+        # (webi uses wget if there's no curl, so don't make it look like there is)
+        if ! command -v curl > /dev/null; then
+            return 0
+        fi
+        curl() {
+            for my_arg in "$@"; do
+                shift
+                if fn_is_github_url "${my_arg}"; then
+                    my_arg="${WEBI_GITHUB_PROXY}/${my_arg}"
+                fi
+                set -- "$@" "${my_arg}"
+            done
+            command curl "$@"
+        }
+    }
+
+    fn_is_github_url() {
+        case "${1}" in
+            https://github.com/* | https://gist.github.com/*) return 0 ;;
+            https://raw.githubusercontent.com/*) return 0 ;;
+            https://gist.githubusercontent.com/*) return 0 ;;
+            *) return 1 ;;
+        esac
+    }
+
+    # any HTTP response will do, including errors
+    fn_is_reachable() { (
+        if command -v curl > /dev/null; then
+            curl -sIL --connect-timeout 5 --max-time 15 -o /dev/null "${1}"
+            return $?
+        fi
+        b_status=0
+        wget -q -T 5 -t 1 --spider "${1}" 2> /dev/null || b_status=$?
+        # GNU wget exits with 8 for HTTP errors
+        test "${b_status}" -eq 0 || test "${b_status}" -eq 8
+    ); }
 
     # detect if file is downloaded, and how to download it
     webi_download() {
@@ -424,6 +499,8 @@ __bootstrap_webi() {
     ## BEGIN custom override functions from <package>/install.sh
     ##
     ##
+
+    webi_github_proxy_init
 
     WEBI_SINGLE=
 

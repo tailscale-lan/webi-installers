@@ -79,6 +79,24 @@ Server.getBaseurl = function (req) {
   return new URL(url).origin;
 };
 
+/**
+ * @param {String} str - ex: ghproxy.io or https://ghproxy.io
+ * @returns {String} what to put before '/https://github.com/...'
+ */
+Server.parseGithubProxy = function (str) {
+  if (!str) {
+    return '';
+  }
+  let proxy = /^https?:\/\//.test(str) ? str : `https://${str}`;
+  proxy = proxy.replace(/\/+$/, '');
+  if (!/^https?:\/\/[\w.-]+(:\d+)?(\/[\w./-]+)?$/.test(proxy)) {
+    throw new Error(
+      `WEBI_GITHUB_PROXY must look like 'ghproxy.io', not '${str}'`,
+    );
+  }
+  return proxy;
+};
+
 function parsePkg(str) {
   let [name, ...tags] = str.split('@');
   let tag = tags.join('@');
@@ -152,9 +170,11 @@ function send(res, status, type, body) {
   res.end(body);
 }
 
-Server.create = function ({ baseurl = '', sourceUrl }) {
+Server.create = function ({ baseurl = '', githubProxy = '', sourceUrl }) {
   // optional: without it, each request uses the domain it came in on
   let fixedBaseurl = baseurl ? Server.parseBaseurl(baseurl) : '';
+
+  githubProxy = Server.parseGithubProxy(githubProxy);
 
   let index = { items: null, updated: 0 };
   async function getIndex() {
@@ -225,6 +245,7 @@ Server.create = function ({ baseurl = '', sourceUrl }) {
         ext,
         formats,
         params.libc,
+        githubProxy,
       );
     } catch (e) {
       if (e.code === 'ENOENT') {
@@ -471,12 +492,13 @@ Server.create = function ({ baseurl = '', sourceUrl }) {
 
 function main() {
   let baseurl = process.env.WEBI_BASEURL || '';
+  let githubProxy = process.env.WEBI_GITHUB_PROXY || '';
   let port = parseInt(process.env.PORT, 10) || 3080;
   let sourceUrl =
     process.env.WEBI_SOURCE_URL ||
     'https://github.com/webinstall/webi-installers';
 
-  let server = Server.create({ baseurl, sourceUrl });
+  let server = Server.create({ baseurl, githubProxy, sourceUrl });
   server.listen(port, function () {
     console.info(`Serving ${baseurl || 'any domain'} on port ${port}`);
   });

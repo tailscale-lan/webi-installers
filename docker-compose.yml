@@ -9,6 +9,8 @@ services:
     environment:
       # empty: use whichever domain the request came in on
       WEBI_BASEURL: ${WEBI_BASEURL:-}
+      # used by install scripts when the user can't reach GitHub; empty: disabled
+      WEBI_GITHUB_PROXY: ${WEBI_GITHUB_PROXY-ghproxy.io}
       WEBI_SOURCE_URL: https://github.com/tailscale-lan/webi-installers
     volumes:
       - webi-cache:/home/node/.cache/webi

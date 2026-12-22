@@ -160,6 +160,26 @@ Test.test('releases that webicached adds later are picked up', async () => {
   Assert.match(second.body, /PKG_OSES='linux'/);
 });
 
+Test.test('only installs that use GitHub get the GitHub proxy', async (t) => {
+  let app = Server.create({ githubProxy: 'proxy.example', sourceUrl: '' });
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  t.after(() => app.close());
+  let url = `http://127.0.0.1:${app.address().port}/api/installers`;
+  let headers = { host: 'a.example', 'user-agent': LINUX['User-Agent'] };
+
+  // clones from GitHub in install.sh, but has no releases
+  let vim = await getAs(`${url}/nerdfont.sh`, headers);
+  Assert.match(vim.body, /WEBI_GITHUB_PROXY='https:\/\/proxy\.example'/);
+  let ps1 = await getAs(`${url}/nerdfont.ps1`, headers);
+  Assert.match(ps1.body, /WEBI_GITHUB_PROXY = 'https:\/\/proxy\.example'/);
+
+  // the test release is on example.com
+  let bat = await getAs(`${url}/bat.sh`, headers);
+  Assert.match(bat.body, /WEBI_GITHUB_PROXY=''/);
+
+  Assert.throws(() => Server.parseGithubProxy("x.example';id;'"));
+});
+
 Test.test('serves release lists as JSON and TSV', async () => {
   let json = await get('/api/releases/bat.json?os=linux&limit=1');
   Assert.equal(JSON.parse(json.body).releases.length, 1);

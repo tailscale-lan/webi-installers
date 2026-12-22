@@ -14,11 +14,32 @@ function padScript(txt) {
   return txt.replace(/^/g, '        ');
 }
 
+// matches uncommented lines only
+var GITHUB_RE =
+  /^[^#\n]*https:\/\/((raw|gist)\.githubusercontent|(gist\.)?github)\.com\//m;
+
+/** The proxy, if this install has anything to download from GitHub */
+function getGithubProxy(githubProxy, rel, installTxt) {
+  let usesGithub =
+    GITHUB_RE.test(rel.download || '') || GITHUB_RE.test(installTxt);
+  return (usesGithub && githubProxy) || '';
+}
+
 var BAD_SH_RE = /[<>'"`$\\]/;
 Installers.renderBash = async function (
   pkgdir,
   rel,
-  { baseurl, pkg, tag, ver, os = '', arch = '', libc = '', formats },
+  {
+    baseurl,
+    githubProxy,
+    pkg,
+    tag,
+    ver,
+    os = '',
+    arch = '',
+    libc = '',
+    formats,
+  },
 ) {
   if (!Array.isArray(formats)) {
     formats = [];
@@ -107,6 +128,7 @@ Installers.renderBash = async function (
     ['PKG_ARCHES', (rel.arches || []).join(' ')],
     ['PKG_LIBCS', (rel.libcs || []).join(' ')],
     ['PKG_FORMATS', (rel.formats || []).join(' ')],
+    ['WEBI_GITHUB_PROXY', getGithubProxy(githubProxy, rel, installTxt)],
   ];
 
   for (let env of envReplacements) {
@@ -137,7 +159,7 @@ Installers.renderBash = async function (
 Installers.renderPowerShell = async function (
   pkgdir,
   rel,
-  { baseurl, pkg, tag, ver, os, arch, libc = '', formats },
+  { baseurl, githubProxy, pkg, tag, ver, os, arch, libc = '', formats },
 ) {
   if (!Array.isArray(formats)) {
     formats = [];
@@ -190,6 +212,12 @@ Installers.renderPowerShell = async function (
       .replace(
         /^(#)?\$Env:WEBI_PKG_URL\s*=.*/im,
         "$Env:WEBI_PKG_URL = '" + rel.download + "'",
+      )
+      .replace(
+        /^(#)?\$Env:WEBI_GITHUB_PROXY\s*=.*/im,
+        "$Env:WEBI_GITHUB_PROXY = '" +
+          getGithubProxy(githubProxy, rel, installTxt) +
+          "'",
       )
       // TODO replace WEBI_PKG_FILE (which is sometimes a dir)
       .replace(

@@ -151,8 +151,8 @@ __bootstrap_webi() {
         exit 1
     }
 
-    # Use WEBI_GITHUB_PROXY for GitHub downloads, but only if GitHub can't be
-    # reached. Set WEBI_GITHUB_DIRECT to 'yes' or 'no' to skip the detection.
+    # Use WEBI_GITHUB_PROXY for GitHub downloads, but only if GitHub is blocked
+    # or very slow. Set WEBI_GITHUB_DIRECT to 'yes' or 'no' to skip the detection.
     webi_github_proxy_init() {
         if test -z "${WEBI_GITHUB_PROXY:-}"; then
             return 0
@@ -165,7 +165,7 @@ __bootstrap_webi() {
                 my_probe_url="${WEBI_PKG_URL}"
             fi
             WEBI_GITHUB_DIRECT='no'
-            if fn_is_reachable "${my_probe_url}"; then
+            if fn_is_downloadable "${my_probe_url}"; then
                 WEBI_GITHUB_DIRECT='yes'
             fi
         fi
@@ -175,7 +175,7 @@ __bootstrap_webi() {
             return 0
         fi
 
-        echo "    $(t_attn "Can't reach GitHub"), using proxy $(t_url "${WEBI_GITHUB_PROXY}")"
+        echo "    $(t_attn "GitHub is blocked or slow"), using proxy $(t_url "${WEBI_GITHUB_PROXY}")"
 
         if test "${WEBI_EXT:-}" != 'git' && fn_is_github_url "${WEBI_PKG_URL:-}"; then
             WEBI_PKG_URL="${WEBI_GITHUB_PROXY}/${WEBI_PKG_URL}"
@@ -212,10 +212,13 @@ __bootstrap_webi() {
         esac
     }
 
-    # any HTTP response will do, including errors
-    fn_is_reachable() { (
+    # Actually downloads a bit (256 KiB within 8 seconds), because connections
+    # to GitHub are often accepted and then throttled.
+    # (any HTTP response will do, including errors)
+    fn_is_downloadable() { (
         if command -v curl > /dev/null; then
-            curl -sIL --connect-timeout 5 --max-time 15 -o /dev/null "${1}"
+            curl -sL -r 0-262143 --connect-timeout 5 --max-time 8 \
+                -o /dev/null "${1}"
             return $?
         fi
         b_status=0
@@ -241,7 +244,16 @@ __bootstrap_webi() {
         fi
         echo "    Downloading $(t_pkg "${my_dl_name}") from"
         echo "      $(t_url "${my_url}")"
-        fn_download_to_path "${my_url}" "${my_dl}"
+        if test -n "${WEBI_GITHUB_PROXY:-}" && fn_is_github_url "${my_url}" &&
+            test "${WEBI_GITHUB_DIRECT:-}" = 'yes'; then
+            if ! WEBI_STALL_TIME=15 fn_download_to_path "${my_url}" "${my_dl}"; then
+                WEBI_GITHUB_DIRECT='no'
+                webi_github_proxy_init
+                fn_download_to_path "${WEBI_GITHUB_PROXY}/${my_url}" "${my_dl}"
+            fi
+        else
+            fn_download_to_path "${my_url}" "${my_dl}"
+        fi
         echo "    $(t_dim 'Saved as') $(t_path "${my_dl_rel}")"
     }
 
@@ -795,6 +807,10 @@ fn_curl() { (
     if fn_is_tty; then
         cmd_curl="curl -f -sSL"
     fi
+    if test -n "${WEBI_STALL_TIME:-}"; then
+        # give up if it's slower than 10 KiB/s for this many seconds
+        cmd_curl="${cmd_curl} --speed-limit 10240 --speed-time ${WEBI_STALL_TIME}"
+    fi
 
     b_triple_ua="$(fn_get_target_triple_user_agent)"
     b_agent="webi/curl ${b_triple_ua}"
@@ -823,9 +839,9 @@ fn_download_to_path() { (
 
     mkdir -p "$(dirname "${a_path}")"
     if command -v curl > /dev/null; then
-        fn_curl "${a_url}" "${a_path}.part"
+        fn_curl "${a_url}" "${a_path}.part" || return 1
     elif command -v wget > /dev/null; then
-        fn_wget "${a_url}" "${a_path}.part"
+        fn_wget "${a_url}" "${a_path}.part" || return 1
     else
         echo >&2 "    $(t_err "failed to detect HTTP client (curl, wget)")"
         return 1

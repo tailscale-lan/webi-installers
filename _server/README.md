@@ -129,8 +129,9 @@ URLs, so merging from upstream stays simple.
 
 ## GitHub proxy
 
-Many tools are downloaded from GitHub. The install scripts first check whether
-the user's computer can reach it. If not, they download through
+Many tools are downloaded from GitHub. The install scripts first download a
+small part of the file from there. If that fails or takes more than 8 seconds,
+or if the download stalls later (macOS and Linux only), they download through
 `WEBI_GITHUB_PROXY`, by putting it in front of the URL
 (`https://ghproxy.io/https://github.com/...`). This covers release files,
 `git clone`, and raw files.

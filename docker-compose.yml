@@ -1,0 +1,34 @@
+# Self-hosted Webi, to be put behind a reverse proxy. See _server/README.md
+services:
+  web:
+    build: .
+    image: webi-installers
+    restart: unless-stopped
+    ports:
+      # only reachable from this machine; the reverse proxy adds HTTPS
+      - '127.0.0.1:${WEBI_PORT:-3080}:3080'
+    environment:
+      # empty: use whichever domain the request came in on
+      WEBI_BASEURL: ${WEBI_BASEURL:-}
+      WEBI_SOURCE_URL: https://github.com/tailscale-lan/webi-installers
+    volumes:
+      - webi-cache:/home/node/.cache/webi
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3080/healthz']
+      interval: 30s
+      start_period: 10s
+
+  # fetches release lists from GitHub, nodejs.org, go.dev, etc
+  webicached:
+    build: .
+    image: webi-installers
+    restart: unless-stopped
+    # --eager: fetch everything once at startup, instead of one package per interval
+    command: [webicached, --conf, /srv/webi, --eager, --interval, 30s]
+    environment:
+      GITHUB_TOKEN: ${GITHUB_TOKEN:?set GITHUB_TOKEN in .env}
+    volumes:
+      - webi-cache:/home/node/.cache/webi
+
+volumes:
+  webi-cache:

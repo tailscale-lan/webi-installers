@@ -11,12 +11,12 @@ You need Docker and a
 read-only access. Most release lists come from the GitHub API, which allows only
 60 requests per hour without a token.
 
+Save [`docker-compose.yml`](../docker-compose.yml) and
+[`example.env`](./example.env) (as `.env`) to a folder, set `GITHUB_TOKEN` in
+`.env`, and run:
+
 ```sh
-git clone --recurse-submodules https://github.com/tailscale-lan/webi-installers.git
-cd ./webi-installers/
-cp _server/example.env .env
-# edit .env to set GITHUB_TOKEN
-docker compose up -d --build
+docker compose up -d
 curl http://127.0.0.1:3080/healthz
 ```
 
@@ -29,12 +29,10 @@ docker compose logs -f webicached
 
 ### With 1Panel
 
-1. Run the `git clone` and `.env` steps above in a terminal, for example in
-   `/opt/webi-installers`.
-2. Containers (容器) > Compose (编排) > Create (创建编排): choose the path
-   option (路径选择) and select `docker-compose.yml` from that folder. The first
-   start builds the image, which takes a few minutes. If it fails or times out,
-   run `docker compose up -d --build` in the terminal instead.
+1. Create a GitHub token as described above.
+2. Containers (容器) > Compose (编排) > Create (创建编排): paste the contents of
+   `docker-compose.yml`, and add `GITHUB_TOKEN=...` to the environment variables
+   (环境变量).
 3. Websites (网站) > Create (创建网站) > Reverse proxy (反向代理): enter the
    domain, with `http://127.0.0.1:3080` as the proxy address.
 4. Enable HTTPS for the website, and leave the proxy cache turned off.
@@ -61,8 +59,28 @@ location / {
 ## Update
 
 ```sh
-git pull --recurse-submodules
-docker compose up -d --build
+docker compose pull
+docker compose up -d
+```
+
+In 1Panel, edit the compose project and turn on forced pulling of images
+(强制拉取镜像).
+
+## The image
+
+`.github/workflows/docker.yml` publishes `ghcr.io/<owner>/webi-installers` for
+amd64 and arm64 on each push to `main`. In a fork:
+
+1. Enable workflows in the repository's Actions tab.
+2. After the first run, make the package public: Package settings > Change
+   visibility. New packages are private, and then servers can't pull them
+   without `docker login`.
+
+To use an image that you built yourself:
+
+```sh
+docker build -t webi-installers .
+WEBI_IMAGE=webi-installers docker compose up -d
 ```
 
 ## How it fits together
@@ -97,11 +115,12 @@ curl.exe https://webi.run/ms/node | powershell
 
 ## Settings
 
-| Variable       | Default              | Purpose                            |
-| -------------- | -------------------- | ---------------------------------- |
-| `GITHUB_TOKEN` | (required)           | GitHub API access for `webicached` |
-| `WEBI_PORT`    | `3080`               | local port to proxy to             |
-| `WEBI_BASEURL` | the requested domain | fixed public address, if set       |
+| Variable       | Default                                        | Purpose                            |
+| -------------- | ---------------------------------------------- | ---------------------------------- |
+| `GITHUB_TOKEN` | (required)                                     | GitHub API access for `webicached` |
+| `WEBI_PORT`    | `3080`                                         | local port to proxy to             |
+| `WEBI_IMAGE`   | `ghcr.io/tailscale-lan/webi-installers:latest` | image to run                       |
+| `WEBI_BASEURL` | the requested domain                           | fixed public address, if set       |
 
 Links to `webinstall.dev`, `webi.sh`, and `webi.ms` are replaced as files are
 served (`_webi/rewrite-host.js`). The files in the repository keep the official

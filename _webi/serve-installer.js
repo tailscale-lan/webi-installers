@@ -18,6 +18,7 @@ InstallerServer.serveInstaller = async function (
   ext,
   formats,
   libc,
+  githubProxy = '',
 ) {
   let unameAgent = ua;
   let projectName = pkg;
@@ -30,6 +31,7 @@ InstallerServer.serveInstaller = async function (
   });
   Object.assign(tmplParams, {
     baseurl,
+    githubProxy,
   });
 
   var pkgdir = Path.join(InstallerServer.INSTALLERS_DIR, projectName);

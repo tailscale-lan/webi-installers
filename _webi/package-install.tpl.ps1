@@ -20,6 +20,8 @@ $Env:WEBI_HOST = 'https://webinstall.dev'
 #$Env:WEBI_PKG_URL = "https://.../node-....zip"
 #$Env:WEBI_PKG_FILE = "node-v12.16.2-win-x64.zip"
 #$Env:WEBI_PKG_PATHNAME = "node-v12.16.2-win-x64.zip"
+# only set when something in this install is downloaded from GitHub
+$Env:WEBI_GITHUB_PROXY = ''
 
 # Switch to userprofile
 Push-Location $Env:USERPROFILE
@@ -146,6 +148,47 @@ $Env:WEBI_UA = Get-UserAgent
 #{
 webi_path_add ~/.local/bin
 #}
+
+# Use WEBI_GITHUB_PROXY for GitHub downloads, but only if GitHub can't be
+# reached. Set WEBI_GITHUB_DIRECT to 'yes' or 'no' to skip the detection.
+$GitHubRe = '^https://(github\.com|gist\.github\.com|raw\.githubusercontent\.com|gist\.githubusercontent\.com)/'
+if ($Env:WEBI_GITHUB_PROXY) {
+    $IsGitHubFile = ("$Env:WEBI_PKG_URL" -match $GitHubRe) -and ("$Env:WEBI_PKG_URL" -notmatch '\.git$')
+
+    if (-not $Env:WEBI_GITHUB_DIRECT) {
+        $ProbeUrl = 'https://github.com/'
+        if ($IsGitHubFile) {
+            # also covers the host that release files redirect to
+            $ProbeUrl = $Env:WEBI_PKG_URL
+        }
+        # any HTTP response will do, including errors
+        $null = curl.exe -sIL --connect-timeout 5 --max-time 15 $ProbeUrl
+        # inherited by packages that install other packages
+        $Env:WEBI_GITHUB_DIRECT = if ($LASTEXITCODE -eq 0) { 'yes' } else { 'no' }
+    }
+
+    if ($Env:WEBI_GITHUB_DIRECT -ne 'yes') {
+        Write-Host "    Can't reach GitHub, using proxy ${TUrl}${Env:WEBI_GITHUB_PROXY}${TReset}"
+
+        if ($IsGitHubFile) {
+            $Env:WEBI_PKG_URL = "$Env:WEBI_GITHUB_PROXY/$Env:WEBI_PKG_URL"
+        }
+
+        # for the installers that call 'git' and 'curl.exe' on their own
+        $GitN = [int]"0$Env:GIT_CONFIG_COUNT"
+        Set-Item "Env:GIT_CONFIG_KEY_$GitN" "url.$Env:WEBI_GITHUB_PROXY/https://github.com/.insteadOf"
+        Set-Item "Env:GIT_CONFIG_VALUE_$GitN" 'https://github.com/'
+        $Env:GIT_CONFIG_COUNT = $GitN + 1
+
+        $CurlExe = (Get-Command curl.exe -CommandType Application | Select-Object -First 1).Source
+        function curl.exe {
+            $CurlArgs = @($args | ForEach-Object {
+                    if ("$_" -match $GitHubRe) { "$Env:WEBI_GITHUB_PROXY/$_" } else { $_ }
+                })
+            & $CurlExe @CurlArgs
+        }
+    }
+}
 
 # {{ installer }}
 

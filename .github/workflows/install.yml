@@ -67,9 +67,10 @@ jobs:
           curl -fsS http://127.0.0.1:3080/bat | sh
           ~/.local/bin/bat --version
 
-      - name: The proxy was used once, by the second install
+      - name: Check that only the second install used the proxy
         shell: bash
-        run: test "$(grep -c 'proxied: https://github.com/sharkdp/bat/' proxy.log)" -eq 1
+        run: |
+          test "$(grep -c 'proxied: https://github.com/sharkdp/bat/' proxy.log)" -eq 1
       - name: Logs
         if: failure()
         shell: bash
